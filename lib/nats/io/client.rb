@@ -2494,6 +2494,13 @@ module NATS
             raise NATS::IO::SocketTimeoutError
           end
 
+          # Check SO_ERROR before the connect_nonblock retry below; some
+          # kernels (e.g. Darwin 27) answer the retry connect(2) with
+          # EISCONN even when the connection has failed:
+          # https://bugs.ruby-lang.org/issues/22223
+          error = sock.getsockopt(::Socket::SOL_SOCKET, ::Socket::SO_ERROR).int
+          raise SystemCallError.new("connect(2) for #{ai[3]}:#{port}", error) unless error.zero?
+
           # Confirm that connection was established
           begin
             sock.connect_nonblock(sockaddr)
@@ -2503,9 +2510,10 @@ module NATS
         end
 
         sock
-      rescue IOError => e
+      rescue => e
+        sock&.close
         # JRuby raises a plain IOError for a refused connection.
-        if (RUBY_ENGINE == "jruby") && e.message.include?("Connection refused")
+        if (RUBY_ENGINE == "jruby") && e.is_a?(IOError) && e.message.include?("Connection refused")
           raise Errno::ECONNREFUSED
         end
         raise

@@ -3,6 +3,37 @@
 require "timeout"
 
 describe NATS::IO::Socket do
+  describe "#connect to a port nothing listens on" do
+    def refused_port
+      listener = TCPServer.new("127.0.0.1", 0)
+      listener.addr[1]
+    ensure
+      listener.close
+    end
+
+    it "raises Errno::ECONNREFUSED" do
+      socket = described_class.new(uri: URI.parse("nats://127.0.0.1:#{refused_port}"), connect_timeout: 1)
+      expect { socket.connect }.to raise_error(Errno::ECONNREFUSED)
+    end
+
+    it "goes on to the next resolved address" do
+      listener = TCPServer.new("127.0.0.1", 0)
+      port = listener.addr[1]
+      refused = ["AF_INET6", 0, "::1", "::1", ::Socket::AF_INET6, ::Socket::SOCK_STREAM, 6]
+      listening = ["AF_INET", 0, "127.0.0.1", "127.0.0.1", ::Socket::AF_INET, ::Socket::SOCK_STREAM, 6]
+      allow(::Socket).to receive(:getaddrinfo).and_return([refused, listening])
+
+      socket = described_class.new(uri: URI.parse("nats://localhost:#{port}"), connect_timeout: 1)
+      socket.connect
+      accepted = listener.accept
+      expect(accepted).to be_a(TCPSocket)
+    ensure
+      accepted&.close
+      socket&.socket&.close
+      listener&.close
+    end
+  end
+
   describe "#connect when the connection is refused" do
     subject(:socket) do
       described_class.new(uri: URI.parse("nats://127.0.0.1:65431"), connect_timeout: 1)
