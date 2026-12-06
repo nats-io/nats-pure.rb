@@ -2510,9 +2510,10 @@ module NATS
         end
 
         sock
-      rescue IOError => e
+      rescue => e
+        sock&.close
         # JRuby raises a plain IOError for a refused connection.
-        if (RUBY_ENGINE == "jruby") && e.message.include?("Connection refused")
+        if (RUBY_ENGINE == "jruby") && e.is_a?(IOError) && e.message.include?("Connection refused")
           raise Errno::ECONNREFUSED
         end
         raise
